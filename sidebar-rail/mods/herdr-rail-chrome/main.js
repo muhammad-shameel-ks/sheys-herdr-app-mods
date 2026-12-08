@@ -1,6 +1,7 @@
-// Herdr's workspace-chrome mod (Apache-2.0, cloned from 0.1.15), changed for the
-// herdr-rail layout: the sidebar button asks herdr-rail to fold or unfold the
-// sidebar with its animation. Icons stay Herdr's own, in mods/workspace-chrome/.
+// Herdr's workspace-chrome mod (Apache-2.0, cloned from 0.1.20, plus the
+// 2026-12-07 update-modes change on master), changed for the herdr-rail layout:
+// the sidebar button asks herdr-rail to fold or unfold the sidebar with its
+// animation. Icons stay Herdr's own, in mods/workspace-chrome/.
 
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -38,11 +39,12 @@ export default class WorkspaceChrome extends View {
         .text_color(dim ? t.dim : t.muted).hover(s => s.bg(t.hover).text_color(t.foreground)).cursor_pointer()
         .on_click(action).child(svg(`mods/workspace-chrome/${icon}.svg`).size(14))
         .when(!collapsed, el => el.child(label));
-      const ready = div().size(6).rounded_full().bg(t.accent);
+      const { app, mode } = updates();
+      const dot = div().size(6).rounded_full().bg(t.accent);
       return v_flex().size_full().bg(t.chrome).border_t(1).border_color(t.border).px(8).pt(4).pb(8).text_size(13)
         .when(collapsed, el => el.px(0).items_center())
         .child(row("settings", "settings", "Settings", false, () => run("app.settings"))
-          .when(Boolean(updates().app.ready), el => el.child(collapsed ? ready.absolute().top(5).right(6) : ready)))
+          .when(Boolean(app.ready || (app.available && !(mode === "auto" && app.downloading))), el => el.child(collapsed ? dot.absolute().top(5).right(6) : dot)))
         .child(row("machine", "plus", "Add machine", true, () => run("mod.open", { name: "machine-add" })));
     }
     return h_flex().size_full().bg(t.chrome).pl(collapsed ? 6 : 14).pr(10).gap(4).items_center().text_size(13.5)
