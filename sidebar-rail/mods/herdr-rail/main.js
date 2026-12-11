@@ -39,6 +39,13 @@ function find(node, id) {
 const sidebarPx = () => find(layout(), "sidebar")?.size?.px ?? Infinity;
 const narrow = () => sidebarPx() < 160;
 
+// Keep the whole leading emoji in a space's avatar, the same rule Herdr's spaces
+// mod uses: a skin tone, flag or joiner can extend one pictograph past the first
+// code point that [...name][0] would take.
+const EMOJI = /^(?:[#*0-9]\uFE0F?\u20E3|\p{Regional_Indicator}{2}|(?:\p{Emoji_Presentation}|(?=[\u{1F000}-\u{1FFFF}])\p{Extended_Pictographic}|\p{Extended_Pictographic}(?=\uFE0F)|\p{Emoji_Modifier_Base}(?=\p{Emoji_Modifier}))\uFE0F?[\p{Emoji_Modifier}\u{E0020}-\u{E007F}]*(?:\u200D\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?)*)(?![\p{Grapheme_Extend}\p{Emoji_Modifier}\u200D])/u;
+/** @param {string} name */
+const spaceAvatar = (name) => EMOJI.exec(name)?.[0] ?? ([...name][0]?.toUpperCase() ?? "?");
+
 // Asks the sync copy to fold or unfold the sidebar.
 const TOGGLE = "rail.toggle";
 const requestToggle = () => setShared(TOGGLE, Date.now());
@@ -175,7 +182,7 @@ export default class Rail extends View {
       .font_bold()
       .bg(w.active ? fill : fill + (hot ? "55" : "2b"))
       .text_color(w.active ? "#ffffff" : fill)
-      .child([...w.name][0]?.toUpperCase() ?? "?");
+      .child(spaceAvatar(w.name));
     return this.cell(id, tile + 6, w.active, w.status === "blocked" || w.status === "done",
       div().relative().size(tile).child(face).when(Boolean(badge), (el) => el.child(badge)))
       .tooltip(tip)
