@@ -61,6 +61,16 @@
           }
         },
         {
+          "id": "sidebar-usage",
+          "type": "block",
+          "size": {
+            "px": 33
+          },
+          "content": {
+            "mod": "herdr-rail-usage"
+          }
+        },
+        {
           "id": "sidebar-footer",
           "type": "block",
           "size": {
