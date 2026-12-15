@@ -1,7 +1,8 @@
 // Herdr's spaces list, with named groups: a header per group, foldable, and a
-// space moves into one by drag or from its menu. Worktrees move with their
-// checkout. Groups are shared state, so every copy and the menu agree; the
-// folded rail stays a flat list of every space so nothing hides there.
+// space moves into one by drag or from its menu; the header's + makes a new
+// space there. Worktrees move with their checkout. Groups are shared state,
+// so every copy and the menu agree. Folded, it becomes a slim grouped rail of
+// avatars and names.
 // Everything else is Herdr's spaces mod (cloned from 0.1.16): stable colored
 // avatars, worktrees under their checkout, grouped by machine when more than
 // one is known. After a space's name, the repo its first terminal is in now,
@@ -23,7 +24,10 @@ function find(node, id) {
 }
 
 // The sidebar's rail goes by its width, not a flag: dragging its edge narrows it too.
-const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
+const sidePx = () => find(layout(), "sidebar")?.size?.px ?? Infinity;
+const narrow = () => sidePx() < 160;
+// A 76px rail (macOS, room for the traffic lights) fits names; 44px is icons only.
+const railWide = () => sidePx() >= 64;
 
 // Where a space is now: its first terminal's live folder, else where it was made.
 // `ps`: panes(), read once by the caller (each read copies every pane).
@@ -182,6 +186,8 @@ export default class Spaces extends View {
     this.born = {};
     this.pressed = null;
     this.over = null;
+    this.hoverGroup = null; // group header under the pointer, for its +
+    this.pendingNew = null; // a space asked for from a group's +, not yet seen
     this.overGroup = null; // a dragged space is over this group's header
     this.groupPressed = null; // group header under a press, for fold or reorder
     this.groupOver = null; // a dragged group is over this group's header
@@ -221,6 +227,7 @@ export default class Spaces extends View {
 
   checkNew(cx) {
     const now = Date.now();
+    if (this.pendingNew && now > this.pendingNew.until) this.pendingNew = null;
     const sp = spaces();
     for (const s of sp) if (!this.shown.has(s.id)) this.born[s.id] ??= now;
     const due = this.due(now, sp, panes());
@@ -480,6 +487,34 @@ export default class Spaces extends View {
     this.groupState = state;
   }
 
+  // A group's +: make a space on that machine, then put it in the group once
+  // it shows up in spaces().
+  newSpaceInGroup(g) {
+    this.pendingNew = {
+      group: g.id,
+      machine: g.machine ?? null,
+      known: new Set(spaces().map((s) => s.id)),
+      until: Date.now() + 10000,
+    };
+    run("space.new", { machine: g.machine ?? "" });
+  }
+
+  // space.new changes spaces() a moment later. Assign the first new space on
+  // that group's machine (the focused one, since space.new focuses it).
+  settleNewGroup() {
+    const pending = this.pendingNew;
+    if (!pending) return;
+    if (Date.now() > pending.until) {
+      this.pendingNew = null;
+      return;
+    }
+    const fresh = spaces().filter((s) => !pending.known.has(s.id) && (s.machine ?? null) === pending.machine);
+    if (!fresh.length) return;
+    const found = fresh.find((s) => s.active) ?? fresh[fresh.length - 1];
+    this.pendingNew = null;
+    this.assign(found.id, pending.group);
+  }
+
   toggleGroup(group) {
     const state = readGroups();
     const found = state.groups.find((g) => g.id === group.id);
@@ -654,7 +689,8 @@ export default class Spaces extends View {
         // The folded rail is for attention: group order, a hairline, nothing hidden.
         if (collapsed) {
           if (!included.length) return;
-          out.push(div().h(1).mx(4).my(4).flex_none().bg(t.border));
+          out.push(this.railGroup(g, included, t));
+          if (g.folded) return;
           for (const c of included) for (const r of c.rows) push(out, offset, r);
           return;
         }
@@ -744,6 +780,57 @@ export default class Spaces extends View {
     return all;
   }
 
+  // The folded rail's group header: folder + name (icons only on 44px),
+  // click to fold, right-click for the menu, and + on hover when names fit.
+  railGroup(g, included, t) {
+    const status = groupStatus(included.flatMap((c) => c.rows));
+    const dot = status === "blocked" ? t.blocked : status === "done" ? t.done : null;
+    const count = included.reduce((n, c) => n + c.rows.length, 0);
+    const active = included.some((c) => c.rows.some((r) => r.w.active));
+    const wide = railWide();
+    const hot = this.hoverGroup === g.id;
+    const plus = wide && hot;
+    return h_flex()
+      .relative()
+      .id(`rail-group-${g.id}`)
+      .h(22)
+      .flex_none()
+      .mt(2)
+      .rounded(5)
+      .items_center()
+      .text_size(10.5)
+      .text_color(active ? t.foreground : t.dim)
+      .cursor_pointer()
+      .when(wide, (el) => el.px(6).gap(4).justify_start())
+      .when(!wide, (el) => el.px(0).justify_center())
+      .tooltip(`${g.name} · ${count} space${count === 1 ? "" : "s"} · click to ${g.folded ? "unfold" : "fold"}`)
+      .on_hover((over, cx) => {
+        if (over) this.hoverGroup = g.id;
+        else if (this.hoverGroup === g.id) this.hoverGroup = null;
+        cx.notify();
+      })
+      .hover((s) => s.bg(t.hover))
+      .on_click(() => this.toggleGroup(g))
+      .on_mouse_down("right", () => this.groupMenu(g))
+      .child(svg("mods/workspace-chrome/folder.svg").size(11).flex_none())
+      .when(wide, (el) => el.child(div().flex_1().min_w(0).truncate().child(g.name)))
+      .when(Boolean(dot) && !plus && !wide, (el) => el.child(div().absolute().right(8).top(4).size(5).rounded(3).bg(dot)))
+      .when(Boolean(dot) && !plus && wide, (el) => el.child(div().size(5).flex_none().rounded(3).bg(dot)))
+      .when(plus, (el) => el.child(h_flex()
+        .id(`rail-group-new-${g.id}`)
+        .size(15)
+        .flex_none()
+        .rounded(4)
+        .items_center()
+        .justify_center()
+        .hover((s) => s.bg(t.raised).text_color(t.foreground))
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_mouse_down("right", (_e, cx) => cx.stop_propagation())
+        .on_mouse_up("left", (_e, cx) => cx.stop_propagation())
+        .on_click((_e, cx) => { cx.stop_propagation(); this.newSpaceInGroup(g); })
+        .child(svg("mods/workspace-chrome/plus.svg").size(11))));
+  }
+
   // A group's header: fold on click, drag onto another header to reorder,
   // menu on right-click, drop target for a dragged space. The dot says
   // something inside it needs the person.
@@ -758,6 +845,7 @@ export default class Spaces extends View {
     const top = this.top?.[g.machine ?? null] ?? [];
     const from = top.findIndex((x) => x.kind === "group" && x.id === this.groupPressed);
     const to = top.findIndex((x) => x.kind === "group" && x.id === g.id);
+    const hot = this.hoverGroup === g.id;
     return h_flex()
       .relative()
       .id(`space-group-${g.id}`)
@@ -770,7 +858,12 @@ export default class Spaces extends View {
       .text_size(11.5)
       .text_color(active ? t.foreground : t.dim)
       .cursor_pointer()
-      .tooltip("Click to fold. Drag to reorder. Drop a space here to move it in. Right-click to rename or delete.")
+      .tooltip("Click to fold. Drag to reorder. Drop a space here to move it in. + adds a space here. Right-click to rename or delete.")
+      .on_hover((over, cx) => {
+        if (over) this.hoverGroup = g.id;
+        else if (this.hoverGroup === g.id) this.hoverGroup = null;
+        cx.notify();
+      })
       .when(spaceOver, (el) => el.bg(t.selected))
       .when(!spaceOver && !source, (el) => el.hover((s) => s.bg(t.hover)))
       .when(source && groupDragging, (el) => el.opacity(0.5))
@@ -834,6 +927,23 @@ export default class Spaces extends View {
       .child(svg(`mods/workspace-chrome/chevron-${g.folded ? "right" : "down"}.svg`).size(11).flex_none())
       .child(svg("mods/workspace-chrome/folder.svg").size(13).flex_none().text_color(t.muted))
       .child(div().flex_1().min_w(0).truncate().child(g.name))
+      .when(hot, (el) => el.child(h_flex()
+        .id(`space-group-new-${g.id}`)
+        .size(18)
+        .flex_none()
+        .rounded(5)
+        .items_center()
+        .justify_center()
+        .text_color(t.dim)
+        .cursor_pointer()
+        .tooltip("New space in group")
+        .hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_mouse_down("right", (_e, cx) => cx.stop_propagation())
+        .on_mouse_down("middle", (_e, cx) => cx.stop_propagation())
+        .on_mouse_up("left", (_e, cx) => cx.stop_propagation())
+        .on_click((_e, cx) => { cx.stop_propagation(); this.newSpaceInGroup(g); })
+        .child(svg("mods/workspace-chrome/plus.svg").size(12))))
       .when(Boolean(dot), (el) => el.child(div().size(6).rounded(3).flex_none().bg(dot)))
       .child(div().text_size(10.5).text_color(t.dim).child(String(count)));
   }
@@ -1005,20 +1115,46 @@ export default class Spaces extends View {
         .when(top === "blocked", (d) => d.loop("opacity", { from: 0.35, to: 1, period: 1100 }))));
   }
 
+  // A space in the folded rail: its colored letter avatar and, when the rail
+  // has room, its name — no agent stack or git tail, just a small status dot.
   compact({ w, i }, t) {
-    return railCell(h_flex()
+    const wide = railWide();
+    const colors = shared("space.colors") ?? {};
+    const color = colors[w.id] ?? "ansi6";
+    const fill = color.startsWith("#") ? color : (MARK[color] ?? t[color] ?? t.accent);
+    const on = w.active;
+    const st = w.status;
+    const dot = st === "blocked" ? t.blocked : st === "working" ? t.working : st === "done" ? t.done : null;
+    const tip = [
+      `${w.name}`,
+      w.machine && `on ${w.machine}`,
+      w.branch && w.branch,
+      st && st !== "idle" && `agents ${WORD[st]}`,
+    ].filter(Boolean).join(" · ");
+    const avatar = h_flex().relative().size(16).flex_none().rounded(4).items_center().justify_center()
+      .text_size(9).font_bold()
+      .bg(on ? fill : fill + "2b")
+      .text_color(on ? "#ffffff" : fill)
+      .child([...w.name][0]?.toUpperCase() ?? "?")
+      .when(Boolean(dot), (el) => el.child(div().absolute().right(-2).bottom(-2).size(6).rounded(3)
+        .border_1().border_color(on ? t.selected : t.chrome).bg(dot)));
+    return h_flex()
       .id(`space-${w.id}`)
-      .relative()
-      .w(RAIL_CELL)
+      .w_full()
       .h(26)
-      .rounded(6)
-      .justify_center()
+      .flex_none()
+      .rounded(5)
       .items_center()
-      .when(w.active, (el) => el.bg(t.selected))
-      .when(!w.active, (el) => el.hover((s) => s.bg(t.hover)))
+      .when(wide, (el) => el.px(6).gap(5).justify_start())
+      .when(!wide, (el) => el.px(0).justify_center())
+      .when(on, (el) => el.bg(t.selected))
+      .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
+      .cursor_pointer()
+      .tooltip(tip)
       .on_click(() => run("space.select", { id: w.id }))
-      .child(div().text_color(w.active ? t.foreground : t.muted).child(String(i + 1)))
-      .child(div().absolute().right(5).text_color(tone(t, w.status)).child(glyph(w.status))));
+      .on_mouse_down("right", () => this.menu(w))
+      .child(avatar)
+      .when(wide, (el) => el.child(div().flex_1().min_w(0).truncate().text_size(11).text_color(on ? t.foreground : t.muted).child(w.name)));
   }
 
   menuItems() {
@@ -1183,6 +1319,8 @@ export default class Spaces extends View {
       changed = true;
     }
     if (changed) setShared("space.colors", kept);
+    // A space made from a group's + joins that group as soon as it appears.
+    this.settleNewGroup();
     // A closed space leaves its group; a space moved to another machine too.
     const state = readGroups();
     if (sp.length) {
@@ -1237,6 +1375,13 @@ export default class Spaces extends View {
           this.clearDrag();
           cx.notify();
         })
-        .children(list));
+        .children(list))
+      .when(collapsed, (el) => el.child(h_flex().h(30).flex_none().items_center().justify_center()
+        .child(h_flex().id("space-rail-expand").size(26).flex_none().rounded(6).items_center().justify_center()
+          .cursor_pointer().text_color(t.dim)
+          .hover((s) => s.bg(t.hover).text_color(t.foreground))
+          .tooltip("Expand sidebar")
+          .on_click(() => setShared("rail.toggle", Date.now()))
+          .child(svg("mods/workspace-chrome/sidebar.svg").size(14)))));
   }
 }

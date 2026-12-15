@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs the herdr-rail layout: Herdr's main layout whose folded sidebar is a
-# rail of space avatars and agent icons with breathing status glows, folding
-# and unfolding animated.
+# sleek minimal rail of grouped space avatars and names, folding and unfolding
+# animated, with named space groups and a + on each group to open a new space in it.
 # Copies the herdr-rail* mods to <home>/mods/ and the layout (+ preview)
 # to <home>/layouts/, then switches to it when Herdr is running.
 # Home: $HERDR_APP_HOME, else ~/.config/herdr-app. Herdr applies it live.
@@ -11,7 +11,7 @@ set -eu
 
 base=https://raw.githubusercontent.com/muhammad-shameel-ks/sheys-herdr-app-mods/main/sidebar-rail
 home=${HERDR_APP_HOME:-$HOME/.config/herdr-app}
-files="mods/herdr-rail/main.js mods/herdr-rail/mod.json mods/herdr-rail-chrome/main.js mods/herdr-rail-chrome/mod.json mods/herdr-rail/plus.svg mods/herdr-rail/expand.svg mods/herdr-rail-spaces/main.js mods/herdr-rail-spaces/mod.json mods/herdr-rail-tabs/main.js mods/herdr-rail-tabs/mod.json mods/herdr-rail-pane/main.js mods/herdr-rail-pane/mod.json mods/herdr-rail-drag/main.js mods/herdr-rail-drag/geometry.js mods/herdr-rail-drag/mod.json layouts/herdr-rail.json layouts/herdr-rail.svg"
+files="mods/herdr-rail/main.js mods/herdr-rail/mod.json mods/herdr-rail-chrome/main.js mods/herdr-rail-chrome/mod.json mods/herdr-rail-spaces/main.js mods/herdr-rail-spaces/mod.json mods/herdr-rail-tabs/main.js mods/herdr-rail-tabs/mod.json mods/herdr-rail-pane/main.js mods/herdr-rail-pane/mod.json mods/herdr-rail-drag/main.js mods/herdr-rail-drag/geometry.js mods/herdr-rail-drag/mod.json layouts/herdr-rail.json layouts/herdr-rail.svg"
 
 [ -d "$home" ] || { echo "install.sh: no Herdr app home at $home" >&2; exit 1; }
 
